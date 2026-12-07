@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CONSULT_TIMES, STAGES, STAFF } from "../../lib/data";
+import { STAGES, STAFF, type Channel, type EnquiryStatus } from "../../lib/data";
 import {
   ageLabel,
   dayLabel,
@@ -16,6 +16,8 @@ import {
   todayStr,
   type FirmState,
 } from "../../lib/store";
+import BookingModal from "../components/BookingModal";
+import { LogoLockup, LogoMark } from "../components/Logo";
 
 type Tab = "today" | "enquiries" | "followups" | "documents" | "calendar" | "summary";
 
@@ -28,6 +30,28 @@ const NAV: { id: Tab; label: string }[] = [
   { id: "summary", label: "Daily summary" },
 ];
 
+// Minimal custom SVG glyphs (stroke = currentColor, no icon library).
+const NAV_ICONS: Record<Tab, React.ReactNode> = {
+  today: (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.5" /><path d="M8 4.5V8l2.5 1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+  ),
+  enquiries: (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.5" y="3" width="13" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.5" /><path d="M2.5 4.5 8 8.5l5.5-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+  ),
+  followups: (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8a5 5 0 1 1 1.5 3.6M3 8V4.5M3 8h3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  ),
+  documents: (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4V1.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /><path d="M9 1.5V5.5h4" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
+  ),
+  calendar: (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.5" /><path d="M1.5 6h13M5 1v3M11 1v3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+  ),
+  summary: (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+  ),
+};
+
 export default function Admin() {
   const [authed, setAuthed] = useState(false);
   const [email, setEmail] = useState("demo@mensahco.com");
@@ -36,9 +60,10 @@ export default function Admin() {
   const [state, setState] = useState<FirmState | null>(null);
   const [tab, setTab] = useState<Tab>("today");
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | EnquiryStatus>("all");
+  const [channelFilter, setChannelFilter] = useState<"all" | Channel>("all");
   const [selected, setSelected] = useState<string | null>(null);
-  const [bookDate, setBookDate] = useState(todayStr());
-  const [bookTime, setBookTime] = useState("10:00");
+  const [bookingOpen, setBookingOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -65,17 +90,19 @@ export default function Admin() {
   const filtered = useMemo(() => {
     if (!state) return [];
     const q = query.trim().toLowerCase();
-    if (!q) return state.enquiries;
-    return state.enquiries.filter((e) =>
-      [e.name, e.matterType, e.message, e.channel, e.assignedTo, e.status, e.id]
+    return state.enquiries.filter((e) => {
+      if (statusFilter !== "all" && e.status !== statusFilter) return false;
+      if (channelFilter !== "all" && e.channel !== channelFilter) return false;
+      if (!q) return true;
+      return [e.name, e.matterType, e.message, e.channel, e.assignedTo, e.status, e.id]
         .join(" ")
         .toLowerCase()
-        .includes(q)
-    );
-  }, [state, query]);
+        .includes(q);
+    });
+  }, [state, query, statusFilter, channelFilter]);
 
   const stats = useMemo(() => {
-    if (!state) return { newToday: 0, due: 0, docsMissing: 0, consultsToday: 0 };
+    if (!state) return { newToday: 0, due: 0, docsMissing: 0, consultsToday: 0, unanswered: 0, openCount: 0, mattersWithMissing: 0, nextConsult: "" };
     const today = todayStr();
     const newToday = state.enquiries.filter((e) => e.receivedAt.slice(0, 10) === today).length;
     const due = state.enquiries.filter(followUpDue).length;
@@ -84,7 +111,33 @@ export default function Admin() {
       0
     );
     const consultsToday = state.consultations.filter((c) => c.date === today).length;
-    return { newToday, due, docsMissing, consultsToday };
+    const unanswered = state.enquiries.filter((e) => e.status === "new").length;
+    const openCount = state.enquiries.filter((e) => e.status === "new" || e.status === "waiting").length;
+    const mattersWithMissing = state.matters.filter((m) => m.docs.some((d) => d.required && !d.received)).length;
+    const nextConsult = state.consultations
+      .filter((c) => c.date === today)
+      .slice()
+      .sort((a, b) => a.time.localeCompare(b.time))[0]?.time ?? "";
+    return { newToday, due, docsMissing, consultsToday, unanswered, openCount, mattersWithMissing, nextConsult };
+  }, [state]);
+
+  // Channel mix + matters-by-stage — CSS bar charts, computed from data only.
+  const channelMix = useMemo(() => {
+    if (!state) return [];
+    const order: Channel[] = ["WhatsApp", "Phone", "Email", "Web form"];
+    return order.map((ch) => ({ label: ch, count: state.enquiries.filter((e) => e.channel === ch).length }));
+  }, [state]);
+
+  const stageMix = useMemo(() => {
+    if (!state) return [];
+    return STAGES.map((label, i) => ({ label, count: state.matters.filter((m) => m.stage === i).length }));
+  }, [state]);
+
+  const statusCounts = useMemo(() => {
+    if (!state) return {} as Record<EnquiryStatus, number>;
+    const counts = { new: 0, replied: 0, waiting: 0, cold: 0, engaged: 0 } as Record<EnquiryStatus, number>;
+    for (const e of state.enquiries) counts[e.status] += 1;
+    return counts;
   }, [state]);
 
   const dueList = useMemo(
@@ -117,20 +170,28 @@ export default function Admin() {
   if (!authed) {
     return (
       <div className="login-wrap">
-        <div className="login-card">
-          <span className="brand-mark">M</span>
+        <form
+          className="login-card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            login();
+          }}
+        >
+          <span className="logo-lockup">
+            <LogoMark variant="light" size={42} />
+          </span>
           <h1>Mensah &amp; Co — Admin demo</h1>
           <p className="muted" style={{ margin: "0 0 8px", fontSize: 14.5 }}>
             The firm&rsquo;s enquiry dashboard. This is a sample demo — sign in
             with the demo account shown below.
           </p>
           <label htmlFor="em">Email</label>
-          <input id="em" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+          <input id="em" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
           <label htmlFor="pw">Password</label>
-          <input id="pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} />
-          {err && <p className="err">{err}</p>}
+          <input id="pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+          {err && <p className="err" role="alert">{err}</p>}
           <div style={{ marginTop: 20 }}>
-            <button className="btn btn-gold" style={{ width: "100%" }} onClick={login}>
+            <button type="submit" className="btn btn-gold" style={{ width: "100%" }}>
               Sign in to the demo
             </button>
           </div>
@@ -145,7 +206,7 @@ export default function Admin() {
             <a href="/">← Back to the public demo page</a> ·{" "}
             <a href="/customer">Client view →</a>
           </p>
-        </div>
+        </form>
       </div>
     );
   }
@@ -171,19 +232,22 @@ export default function Admin() {
     <div className="admin-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">M</span>
-          <div>
-            <div className="brand-name serif">Mensah &amp; Co</div>
-            <div style={{ fontSize: 11.5, color: "#8fa1b5", letterSpacing: "0.06em", textTransform: "uppercase" }}>
-              Admin · Sample demo
-            </div>
-          </div>
+          <span className="logo-lockup">
+            <LogoLockup variant="dark" subline="ADMIN · SAMPLE DEMO" label="Mensah & Co — Admin, sample demo" />
+          </span>
         </div>
-        <nav className="side-nav">
+        <nav className="side-nav" aria-label="Admin sections">
           {NAV.map((n) => (
-            <button key={n.id} className={tab === n.id ? "active" : ""} onClick={() => setTab(n.id)}>
-              {n.label}
-              {n.id === "followups" && dueList.length > 0 ? ` (${dueList.length})` : ""}
+            <button
+              key={n.id}
+              type="button"
+              className={tab === n.id ? "active" : ""}
+              aria-current={tab === n.id ? "page" : undefined}
+              onClick={() => setTab(n.id)}
+            >
+              {NAV_ICONS[n.id]}
+              <span>{n.label}</span>
+              {n.id === "followups" && dueList.length > 0 ? <span className="nav-count">{dueList.length}</span> : ""}
             </button>
           ))}
         </nav>
@@ -211,7 +275,9 @@ export default function Admin() {
             {tab === "summary" && "Daily summary"}
           </h1>
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <label className="sr-only" htmlFor="admin-search">Search enquiries</label>
             <input
+              id="admin-search"
               type="search"
               placeholder="Search enquiries…"
               value={query}
@@ -245,10 +311,46 @@ export default function Admin() {
         </div>
 
         <div className="stats">
-          <div className="card stat"><div className="v">{stats.newToday}</div><div className="l">New enquiries today</div></div>
-          <div className="card stat"><div className="v" style={{ color: dueList.length ? "var(--amber)" : "var(--navy)" }}>{stats.due}</div><div className="l">Follow-ups due now</div></div>
-          <div className="card stat"><div className="v">{stats.docsMissing}</div><div className="l">Documents still missing</div></div>
-          <div className="card stat"><div className="v">{stats.consultsToday}</div><div className="l">Consultations today</div></div>
+          <div className="card stat">
+            <div className="v-row">
+              <div className="v">{stats.newToday}</div>
+              <span className="ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3" width="13" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.4" /><path d="M2.5 4.5 8 8.5l5.5-4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+              </span>
+            </div>
+            <div className="l">New enquiries today</div>
+            <div className="sub"><b>{stats.unanswered}</b> still unanswered · {state.enquiries.length} total</div>
+          </div>
+          <div className="card stat">
+            <div className="v-row">
+              <div className="v" style={{ color: dueList.length ? "var(--amber)" : "var(--navy)" }}>{stats.due}</div>
+              <span className="ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 16 16" fill="none"><path d="M3 8a5 5 0 1 1 1.5 3.6M3 8V4.5M3 8h3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </span>
+            </div>
+            <div className="l">Follow-ups due now</div>
+            <div className="sub"><b>{stats.openCount}</b> enquiries still open</div>
+          </div>
+          <div className="card stat">
+            <div className="v-row">
+              <div className="v">{stats.docsMissing}</div>
+              <span className="ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 16 16" fill="none"><path d="M4 1.5h5.5L13 5v9.5H4V1.5Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /><path d="M9 1.5V5.5h4" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>
+              </span>
+            </div>
+            <div className="l">Documents still missing</div>
+            <div className="sub">across <b>{stats.mattersWithMissing}</b> of {state.matters.length} matters</div>
+          </div>
+          <div className="card stat">
+            <div className="v-row">
+              <div className="v">{stats.consultsToday}</div>
+              <span className="ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.4" /><path d="M1.5 6h13M5 1v3M11 1v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+              </span>
+            </div>
+            <div className="l">Consultations today</div>
+            <div className="sub">{stats.nextConsult ? <>next at <b>{stats.nextConsult}</b></> : "nothing booked yet"}</div>
+          </div>
         </div>
 
         {tab === "today" && (
@@ -287,6 +389,71 @@ export default function Admin() {
                 </div>
               ))}
             </div>
+            <div className="today-charts">
+              <div className="card panel" style={{ marginBottom: 0 }}>
+                <h2>Enquiries by channel</h2>
+                <p className="muted" style={{ margin: "0 0 4px", fontSize: 14 }}>
+                  Where the {state.enquiries.length} enquiries on file came from.
+                </p>
+                <div className="bars">
+                  {channelMix.map((b) => (
+                    <div className="bar-row" key={b.label}>
+                      <span className="bar-label">{b.label}</span>
+                      <span className="bar-track" role="img" aria-label={`${b.label}: ${b.count} enquiries`}>
+                        <span
+                          className={`bar-fill${b.label === "WhatsApp" ? " gold" : ""}`}
+                          style={{ display: "block", width: `${state.enquiries.length ? Math.round((b.count / state.enquiries.length) * 100) : 0}%` }}
+                        />
+                      </span>
+                      <span className="bar-val">{b.count}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="card panel" style={{ marginBottom: 0 }}>
+                <h2>Matters by stage</h2>
+                <p className="muted" style={{ margin: "0 0 4px", fontSize: 14 }}>
+                  The {state.matters.length} open matters, across the workflow.
+                </p>
+                <div className="bars">
+                  {stageMix.map((b) => (
+                    <div className="bar-row" key={b.label}>
+                      <span className="bar-label">{b.label}</span>
+                      <span className="bar-track" role="img" aria-label={`${b.label}: ${b.count} matters`}>
+                        <span
+                          className={`bar-fill${b.label === "Done" ? " green" : ""}`}
+                          style={{ display: "block", width: `${state.matters.length ? Math.round((b.count / state.matters.length) * 100) : 0}%` }}
+                        />
+                      </span>
+                      <span className="bar-val">{b.count}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="card panel" style={{ marginTop: 18 }}>
+              <h2>Deadlines this week</h2>
+              <p className="muted" style={{ margin: "0 0 12px", fontSize: 14 }}>
+                Filings, contributions and court dates coming up — chased before they fall due.
+              </p>
+              {state.deadlines
+                .slice()
+                .sort((a, b) => a.due.localeCompare(b.due))
+                .map((d) => {
+                  const days = Math.max(0, Math.round((new Date(d.due + "T12:00:00").getTime() - Date.now()) / 86400000));
+                  return (
+                    <div className="doc-row" key={d.id}>
+                      <span className={`dot ${days <= 3 ? "dot-red" : days <= 5 ? "dot-amber" : "dot-green"}`} aria-hidden="true" />
+                      <span className="grow">
+                        <b>{d.label}</b> <span className="muted">· {d.kind}</span>
+                      </span>
+                      <span className="muted" style={{ fontSize: 13, whiteSpace: "nowrap" }}>
+                        {dayLabel(d.due)} {fmtDate(d.due)} · in {days} day{days === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                  );
+                })}
+            </div>
           </>
         )}
 
@@ -296,17 +463,66 @@ export default function Admin() {
             <p className="muted" style={{ margin: "0 0 12px", fontSize: 14 }}>
               Click a row to open it. Age is counted live from when the message arrived.
             </p>
-            <div style={{ overflowX: "auto" }}>
+            <div className="chips" role="group" aria-label="Filter enquiries by status">
+              {(
+                [
+                  ["all", "All", state.enquiries.length],
+                  ["new", "New", statusCounts.new],
+                  ["waiting", "Waiting", statusCounts.waiting],
+                  ["replied", "Replied", statusCounts.replied],
+                  ["engaged", "Engaged", statusCounts.engaged],
+                  ["cold", "Cold", statusCounts.cold],
+                ] as const
+              ).map(([id, label, count]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`chip${statusFilter === id ? " active" : ""}`}
+                  aria-pressed={statusFilter === id}
+                  onClick={() => setStatusFilter(id)}
+                >
+                  {label}
+                  <span className="count">{count}</span>
+                </button>
+              ))}
+              <label className="sr-only" htmlFor="channel-filter">Filter by channel</label>
+              <select
+                id="channel-filter"
+                className="chip-select"
+                value={channelFilter}
+                onChange={(e) => setChannelFilter(e.target.value as "all" | Channel)}
+              >
+                <option value="all">All channels</option>
+                <option value="WhatsApp">WhatsApp</option>
+                <option value="Phone">Phone</option>
+                <option value="Email">Email</option>
+                <option value="Web form">Web form</option>
+              </select>
+            </div>
+            <div className="table-wrap">
               <table className="table">
                 <thead>
-                  <tr><th>Enquiry</th><th>Channel</th><th>Matter</th><th>Age</th><th>Status</th><th>Assigned</th><th>Next automatic action</th></tr>
+                  <tr><th scope="col">Enquiry</th><th scope="col">Channel</th><th scope="col">Matter</th><th scope="col">Age</th><th scope="col">Status</th><th scope="col">Assigned</th><th scope="col">Next automatic action</th></tr>
                 </thead>
                 <tbody>
                   {filtered.map((e) => {
                     const p = statusPill(e.status);
                     return (
                       <tr key={e.id} className={`clickable ${selected === e.id ? "selected" : ""}`} onClick={() => setSelected(selected === e.id ? null : e.id)}>
-                        <td><b>{e.name}</b><br /><span className="muted">{e.id} · {e.phone}</span></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="row-btn"
+                            aria-expanded={selected === e.id}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setSelected(selected === e.id ? null : e.id);
+                            }}
+                          >
+                            {e.name}
+                          </button>
+                          <br /><span className="muted">{e.id} · {e.phone}</span>
+                        </td>
                         <td>{e.channel}</td>
                         <td>{e.matterType}</td>
                         <td>{ageLabel(e.receivedAt)}</td>
@@ -390,27 +606,24 @@ export default function Admin() {
                 </div>
                 <div style={{ marginTop: 18, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
                   <h3>Book a consultation</h3>
-                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                    <input type="date" value={bookDate} onChange={(e) => setBookDate(e.target.value)} style={{ padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 2 }} />
-                    <select value={bookTime} onChange={(e) => setBookTime(e.target.value)} style={{ padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 2 }}>
-                      {CONSULT_TIMES.map((t) => <option key={t}>{t}</option>)}
-                    </select>
-                    <button
-                      className="btn btn-gold btn-sm"
-                      onClick={() => update((s) => {
-                        const t = s.enquiries.find((x) => x.id === sel.id);
-                        if (!t) return;
-                        t.consultation = { date: bookDate, time: bookTime, with: t.assignedTo, topic: `${t.matterType} consultation — ${t.name}` };
-                        const taken = s.consultations.some((c) => c.date === bookDate && c.time === bookTime && c.with === t.assignedTo);
-                        if (!taken) s.consultations.push(t.consultation);
-                        s.activity.unshift({ id: `a-${Date.now()}`, at: new Date().toISOString(), text: `Consultation booked for ${t.name}: ${dayLabel(bookDate)} ${bookDate} at ${bookTime} with ${t.assignedTo}. Confirmation sent on ${t.channel}.` });
-                      })}
-                    >
-                      Book &amp; confirm instantly
-                    </button>
-                  </div>
+                  {sel.consultation ? (
+                    <p style={{ fontSize: 14.5, margin: "0 0 10px" }}>
+                      Booked: <b>{dayLabel(sel.consultation.date)} {fmtDate(sel.consultation.date)} at {sel.consultation.time}</b> with {sel.consultation.with}.
+                    </p>
+                  ) : (
+                    <p className="muted" style={{ fontSize: 14, margin: "0 0 10px" }}>
+                      No consultation booked yet for this enquiry.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-gold btn-sm"
+                    onClick={() => setBookingOpen(true)}
+                  >
+                    {sel.consultation ? "Reschedule — book a new time" : "Book a consultation"}
+                  </button>
                   <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-                    Confirmation goes out on {sel.channel} at once, with a reminder the day before. A no-show frees the slot automatically.
+                    Confirmation is sent on {sel.channel} at once, with a reminder the day before. A no-show frees the slot automatically.
                   </p>
                 </div>
               </div>
@@ -473,6 +686,18 @@ export default function Admin() {
                   <p className="muted" style={{ margin: "0 0 6px", fontSize: 14 }}>
                     {m.id} · {m.clientName} · {m.type} · {m.assignedTo} · Stage: {STAGES[m.stage]} · {received} of {m.docs.length} documents received
                   </p>
+                  <ol className="timeline" aria-label={`Workflow progress for ${m.title}`}>
+                    {STAGES.map((s, i) => (
+                      <li
+                        key={s}
+                        className={`st ${i < m.stage ? "done" : i === m.stage ? "now" : ""}`}
+                        aria-current={i === m.stage ? "step" : undefined}
+                      >
+                        <span className="st-num" aria-hidden="true">{i + 1}</span>
+                        <span className="st-label">{s}</span>
+                      </li>
+                    ))}
+                  </ol>
                   <p style={{ fontSize: 14 }}><b>Next step:</b> {m.nextStep}</p>
                   {m.docs.map((d) => (
                     <div className="doc-row" key={d.id}>
@@ -525,7 +750,7 @@ export default function Admin() {
           <div className="card panel">
             <h2>{now.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2>
             <p className="muted" style={{ margin: "0 0 14px", fontSize: 14 }}>
-              Consultations book from a link sent on WhatsApp and confirm instantly. A no-show frees the slot.
+              Consultations book from a link sent on WhatsApp and are confirmed at once. A no-show frees the slot.
             </p>
             <div className="cal-grid">
               {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
@@ -585,6 +810,14 @@ export default function Admin() {
           </div>
         )}
       </main>
+
+      <BookingModal
+        open={bookingOpen}
+        onClose={() => setBookingOpen(false)}
+        onBooked={() => setState(loadState())}
+        prefill={sel ? { name: sel.name, matterType: sel.matterType, assignedTo: sel.assignedTo } : undefined}
+        title={sel ? `Book a consultation — ${sel.name}` : "Book a consultation"}
+      />
     </div>
   );
 }

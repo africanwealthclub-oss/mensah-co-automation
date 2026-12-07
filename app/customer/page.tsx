@@ -11,6 +11,7 @@ import {
   todayStr,
   type FirmState,
 } from "../../lib/store";
+import { LogoLockup } from "../components/Logo";
 
 export default function Customer() {
   const [state, setState] = useState<FirmState | null>(null);
@@ -42,19 +43,17 @@ export default function Customer() {
       <header className="topbar">
         <div className="wrap topbar-inner">
           <a className="brand" href="/">
-            <span className="brand-mark">M</span>
-            <span>
-              <span className="brand-name">Mensah &amp; Co</span>
-              <br />
-              <span className="brand-sub">Legal &amp; Accounting · Accra</span>
+            <span className="logo-lockup">
+              <LogoLockup variant="light" />
             </span>
           </a>
-          <nav className="topnav">
+          <nav className="topnav" aria-label="Primary">
             <span className="sample-badge">Sample demo · Client view</span>
           </nav>
         </div>
       </header>
 
+      <main id="main">
       <section className="client-hero">
         <div className="wrap">
           <span className="eyebrow">Your matter — demo link view</span>
@@ -69,10 +68,13 @@ export default function Customer() {
 
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap">
-          <div className="tabs" style={{ marginBottom: 20 }}>
+          <div className="tabs" role="tablist" aria-label="Choose a matter" style={{ marginBottom: 20 }}>
             {state.matters.map((m) => (
               <button
                 key={m.id}
+                type="button"
+                role="tab"
+                aria-selected={m.id === matter.id}
                 className={m.id === matter.id ? "active" : ""}
                 onClick={() => { setMatterId(m.id); setSaved(""); }}
               >
@@ -81,23 +83,25 @@ export default function Customer() {
             ))}
           </div>
 
-          <div className="card panel">
+          <div className="card panel" role="tabpanel">
             <span className="eyebrow">Matter {matter.id}</span>
             <h2 style={{ marginTop: 6 }}>{matter.title}</h2>
             <p className="muted" style={{ margin: "0 0 4px", fontSize: 14.5 }}>
               Handled by {matter.assignedTo} · Opened {fmtDate(matter.openedAt)} · Status: <b style={{ color: "var(--navy)" }}>{matter.status}</b>
             </p>
 
-            <div className="timeline">
+            <ol className="timeline" aria-label="Matter progress">
               {STAGES.map((s, i) => (
-                <div
+                <li
                   key={s}
                   className={`st ${i < matter.stage ? "done" : i === matter.stage ? "now" : ""}`}
+                  aria-current={i === matter.stage ? "step" : undefined}
                 >
-                  {s}
-                </div>
+                  <span className="st-num" aria-hidden="true">{i + 1}</span>
+                  <span className="st-label">{s}</span>
+                </li>
               ))}
-            </div>
+            </ol>
 
             <p style={{ fontSize: 14.5, margin: "14px 0 0" }}>
               <b>Next step:</b> {matter.nextStep}
@@ -151,25 +155,34 @@ export default function Customer() {
                 <p className="muted" style={{ fontSize: 14, margin: "0 0 14px" }}>
                   You will get a WhatsApp reminder the day before. If you cannot make it, reschedule below — the slot frees itself for the next client.
                 </p>
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                  <input type="date" value={resDate} onChange={(e) => setResDate(e.target.value)} style={{ padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 2 }} />
-                  <select value={resTime} onChange={(e) => setResTime(e.target.value)} style={{ padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 2 }}>
-                    {CONSULT_TIMES.map((t) => <option key={t}>{t}</option>)}
-                  </select>
-                  <button
-                    className="btn btn-navy btn-sm"
-                    onClick={() => update((s) => {
+                <form
+                  style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    update((s) => {
                       const c = s.consultations.find((x) => x.topic.includes(matter.clientName));
                       if (c) { c.date = resDate; c.time = resTime; }
                       const enq = s.enquiries.find((x) => x.name === matter.clientName);
                       if (enq && enq.consultation) { enq.consultation.date = resDate; enq.consultation.time = resTime; }
-                      setSaved(`Rescheduled to ${dayLabel(resDate)} ${resDate} at ${resTime}. Confirmation sent on WhatsApp.`);
-                    })}
-                  >
+                    });
+                    setSaved(`Rescheduled to ${dayLabel(resDate)} ${resDate} at ${resTime}. Confirmation sent on WhatsApp.`);
+                  }}
+                >
+                  <div>
+                    <label htmlFor="res-date" style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--navy)", marginBottom: 5 }}>Date</label>
+                    <input id="res-date" type="date" value={resDate} onChange={(e) => setResDate(e.target.value)} style={{ padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 2 }} />
+                  </div>
+                  <div>
+                    <label htmlFor="res-time" style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--navy)", marginBottom: 5 }}>Time</label>
+                    <select id="res-time" value={resTime} onChange={(e) => setResTime(e.target.value)} style={{ padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 2 }}>
+                      {CONSULT_TIMES.map((t) => <option key={t}>{t}</option>)}
+                    </select>
+                  </div>
+                  <button type="submit" className="btn btn-navy btn-sm">
                     Reschedule
                   </button>
-                </div>
-                {saved && <p style={{ color: "var(--green)", fontSize: 14, marginTop: 10 }}>{saved}</p>}
+                </form>
+                {saved && <p role="status" style={{ color: "var(--green)", fontSize: 14, marginTop: 10 }}>{saved}</p>}
               </>
             ) : (
               <p className="muted">No consultation booked yet for this matter. The firm will send you a booking link on WhatsApp.</p>
@@ -196,11 +209,13 @@ export default function Customer() {
           </div>
         </div>
       </section>
+      </main>
 
       <footer className="footer">
         <div className="wrap">
-          <span className="brand-name serif">Mensah &amp; Co</span>
-          <span className="muted"> — Legal &amp; Accounting, Accra</span>
+          <span className="logo-lockup">
+            <LogoLockup variant="dark" />
+          </span>
           <p style={{ margin: "10px 0 0" }}>
             Sample demo — fictional firm, fictional clients, fictional matters.
             Built by Nosyra Digital. No prices in this demo.

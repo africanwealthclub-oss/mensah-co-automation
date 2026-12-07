@@ -12,6 +12,8 @@ import {
   loadState,
   saveState,
 } from "../lib/store";
+import BookingModal from "./components/BookingModal";
+import { LogoLockup } from "./components/Logo";
 
 const FLOW = [
   {
@@ -21,7 +23,7 @@ const FLOW = [
   },
   {
     n: 2,
-    title: "Instant reply",
+    title: "Reply at once",
     body: "The client gets an acknowledgement straight away, with what happens next and a short form link. The enquiry is assigned to the right person automatically.",
   },
   {
@@ -37,7 +39,7 @@ const FLOW = [
   {
     n: 5,
     title: "Booking confirms itself",
-    body: "The client picks a consultation time from a link. It confirms instantly, both sides get a reminder the day before, and a no-show frees the slot.",
+    body: "The client picks a consultation time from a link. It is confirmed at once, both sides get a reminder the day before, and a no-show frees the slot.",
   },
 ];
 
@@ -59,8 +61,8 @@ const PROBLEMS = [
   },
   {
     title: "Booking is a form, not a calendar",
-    body: "Several firms have a “Book a Consultation” button — but it opens a form. The client waits for a phone call to agree a time. No instant confirmation, no reminder, no way to take a fee upfront.",
-    fix: "Fixed: pick a time, it confirms instantly, reminder the day before.",
+    body: "Several firms have a “Book a Consultation” button — but it opens a form. The client waits for a phone call to agree a time. No confirmation at once, no reminder, no way to take a fee upfront.",
+    fix: "Fixed: pick a time, confirmed at once, with a reminder the day before.",
   },
 ];
 
@@ -70,10 +72,35 @@ export default function Home() {
   const [message, setMessage] = useState("Hello, I need help with a land document. How do we start?");
   const [sent, setSent] = useState<Enquiry | null>(null);
   const [log, setLog] = useState<Enquiry[]>([]);
+  const [bookingOpen, setBookingOpen] = useState(false);
 
   useEffect(() => {
     const s = loadState();
     setLog(s.enquiries.slice(0, 4));
+  }, []);
+
+  // Scroll reveal: elements with [data-reveal] fade up, staggered, once.
+  // No-JS / reduced-motion stays fully visible (see globals.css).
+  useEffect(() => {
+    const els = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
+    if (!("IntersectionObserver" in window) || els.length === 0) return;
+    els.forEach((el, i) => {
+      el.classList.add("reveal");
+      el.style.transitionDelay = `${Math.min(i * 60, 300)}ms`;
+    });
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            io.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.12 }
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
   }, []);
 
   function sendTest() {
@@ -112,14 +139,11 @@ export default function Home() {
       <header className="topbar">
         <div className="wrap topbar-inner">
           <a className="brand" href="/">
-            <span className="brand-mark">M</span>
-            <span>
-              <span className="brand-name">Mensah &amp; Co</span>
-              <br />
-              <span className="brand-sub">Legal &amp; Accounting · Accra</span>
+            <span className="logo-lockup">
+              <LogoLockup variant="light" />
             </span>
           </a>
-          <nav className="topnav">
+          <nav className="topnav" aria-label="Primary">
             <a href="#how">How it works</a>
             <a href="#problems">What it fixes</a>
             <a href="#areas">Practice areas</a>
@@ -128,6 +152,7 @@ export default function Home() {
         </div>
       </header>
 
+      <main id="main">
       <section className="hero">
         <div className="wrap hero-grid">
           <div>
@@ -144,20 +169,34 @@ export default function Home() {
             </p>
             <div className="hero-cta">
               <a className="btn btn-gold" href="#how">See how it works</a>
-              <a className="btn btn-ghost" style={{ color: "#fff", borderColor: "#fff" }} href="#try">Send a test enquiry</a>
+              <button type="button" className="btn btn-ghost" style={{ color: "#fff", borderColor: "#fff" }} onClick={() => setBookingOpen(true)}>
+                Book a consultation
+              </button>
+              <a className="btn btn-ghost" style={{ color: "#fff", borderColor: "rgba(255,255,255,0.35)" }} href="#try">Send a test enquiry</a>
             </div>
             <p className="hero-note">
               Sample demo for a fictional firm — Mensah &amp; Co, Accra. No real
               clients, no real matters, no prices.
             </p>
           </div>
-          <div className="phone">
+          <div className="hero-visual">
+            <figure className="hero-photo">
+              <img
+                src="https://images.pexels.com/photos/8112109/pexels-photo-8112109.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=1"
+                alt="A lawyer at a desk in a warm office, reviewing documents beside a certificate and a Lady Justice statue"
+                width={1260}
+                height={750}
+                fetchPriority="high"
+              />
+              <figcaption>Inside the firm — every enquiry logged, every document chased, every booking confirmed.</figcaption>
+            </figure>
+            <div className="phone">
             <div className="phone-screen">
               <div className="phone-head">
                 <span className="phone-avatar">M</span>
                 <span>
                   Mensah &amp; Co — WhatsApp
-                  <small>online · replies instantly</small>
+                  <small>online · replies at once</small>
                 </span>
               </div>
               <div className="chat">
@@ -188,6 +227,7 @@ export default function Home() {
               </div>
             </div>
           </div>
+          </div>
         </div>
       </section>
 
@@ -202,8 +242,8 @@ export default function Home() {
           </p>
           <div className="steps">
             {FLOW.map((s) => (
-              <div className="card step" key={s.n}>
-                <span className="n">{s.n}</span>
+              <div className="card step" key={s.n} data-reveal>
+                <span className="n" aria-hidden="true">{s.n}</span>
                 <h3>{s.title}</h3>
                 <p>{s.body}</p>
               </div>
@@ -212,17 +252,32 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section" id="try" style={{ background: "#fff", borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }}>
+      <section className="section section-tint" id="try">
         <div className="wrap">
           <span className="eyebrow">Try it live</span>
           <h2>Send a test enquiry — watch it land in the firm&rsquo;s log</h2>
           <p className="intro">
             This is the same flow a real client goes through. Your test
             enquiry is stored in this browser only, and it appears in the
-            demo dashboard straight away.
+            demo dashboard straight away. Or skip the message and{" "}
+            <button
+              type="button"
+              onClick={() => setBookingOpen(true)}
+              style={{ background: "none", border: "none", padding: 0, font: "inherit", fontSize: "inherit", fontWeight: 700, color: "var(--gold-dark)", textDecoration: "underline", textUnderlineOffset: 3, cursor: "pointer" }}
+            >
+              book a consultation straight away
+            </button>
+            .
           </p>
           <div className="sim">
-            <div className="card sim-form" style={{ padding: 24 }}>
+            <form
+              className="card sim-form"
+              style={{ padding: 24 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendTest();
+              }}
+            >
               <label htmlFor="nm">Your name</label>
               <input id="nm" value={name} onChange={(e) => setName(e.target.value)} />
               <label htmlFor="mt">What do you need help with?</label>
@@ -234,19 +289,19 @@ export default function Home() {
               <label htmlFor="ms">Your message</label>
               <textarea id="ms" value={message} onChange={(e) => setMessage(e.target.value)} />
               <div style={{ marginTop: 18 }}>
-                <button className="btn btn-gold" onClick={sendTest}>
+                <button type="submit" className="btn btn-gold">
                   Send on WhatsApp (demo)
                 </button>
               </div>
               {sent && (
-                <div className="autoreply">
-                  <b>Instant auto-reply the client receives:</b>
+                <div className="autoreply" role="status">
+                  <b>The auto-reply the client receives:</b>
                   <br />
                   {autoReplyPreview(sent.name, sent.matterType, sent.assignedTo)}
                 </div>
               )}
-            </div>
-            <div className="sim-log">
+            </form>
+            <div className="sim-log" aria-live="polite" aria-label="Firm's enquiry log, live">
               <h3 className="serif">Firm&rsquo;s enquiry log — live</h3>
               <p style={{ margin: "4px 0 8px", fontSize: 13.5, color: "#8fa1b5" }}>
                 Every enquiry, its age, and its next automatic action.
@@ -279,7 +334,7 @@ export default function Home() {
           </p>
           <div className="problems">
             {PROBLEMS.map((p) => (
-              <div className="card problem" key={p.title}>
+              <div className="card problem" key={p.title} data-reveal>
                 <h3>{p.title}</h3>
                 <p>{p.body}</p>
                 <span className="fix">{p.fix}</span>
@@ -289,18 +344,18 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section" id="areas" style={{ background: "#fff", borderTop: "1px solid var(--line)" }}>
+      <section className="section section-tint" id="areas">
         <div className="wrap">
           <span className="eyebrow">Practice areas</span>
           <h2>Built for the work these firms actually do</h2>
           <div className="areas">
             {PRACTICE_AREAS.map((a) => (
-              <div className="card area" key={a.title}>
+              <div className="card area" key={a.title} data-reveal>
                 <h3>{a.title}</h3>
                 <p>{a.desc}</p>
               </div>
             ))}
-            <div className="card area" style={{ background: "var(--navy)", borderColor: "var(--navy)" }}>
+            <div className="card area" data-reveal style={{ background: "var(--navy)", borderColor: "var(--navy)" }}>
               <h3 style={{ color: "#fff" }}>And every morning…</h3>
               <p style={{ color: "#cdd6e0" }}>
                 The owner gets one short message: new enquiries, follow-ups
@@ -332,11 +387,13 @@ export default function Home() {
           </div>
         </div>
       </section>
+      </main>
 
       <footer className="footer">
         <div className="wrap">
-          <span className="brand-name serif">Mensah &amp; Co</span>
-          <span className="muted"> — Legal &amp; Accounting, Accra</span>
+          <span className="logo-lockup">
+            <LogoLockup variant="dark" />
+          </span>
           <p style={{ margin: "10px 0 0" }}>
             Sample demo — fictional firm, fictional clients, fictional matters.
             Built by Nosyra Digital to show how enquiry automation works for
@@ -344,6 +401,15 @@ export default function Home() {
           </p>
         </div>
       </footer>
+
+      <BookingModal
+        open={bookingOpen}
+        onClose={() => setBookingOpen(false)}
+        onBooked={() => {
+          const s = loadState();
+          setLog(s.enquiries.slice(0, 4));
+        }}
+      />
     </>
   );
 }
